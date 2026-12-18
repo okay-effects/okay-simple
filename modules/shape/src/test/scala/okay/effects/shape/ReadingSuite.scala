@@ -95,6 +95,7 @@ abstract class ReadingChecks(val fx0: Runner) extends munit.FunSuite {
       def number(constraints: List[Constraint.OnNumber]) = here
       def bool = here
       def date = here
+      def positional[A](self: Shape.Positional[A], items: List[Paths[A]]) = here
       def scalar[A](self: Shape.Scalar[A]) = here
       def choice[A](options: List[(String, A)]) = here
       def loose(schema: Schema, defs: Map[String, Schema]) = here

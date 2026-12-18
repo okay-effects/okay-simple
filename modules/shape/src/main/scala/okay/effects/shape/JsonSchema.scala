@@ -29,6 +29,8 @@ object JsonSchema {
     case Schema.Optional(of) => Obj.of("anyOf" -> Arr(Vector(node(of), Obj.of("type" -> Str("null")))))
     case Schema.Many(of, min, max) => add(Obj.of("type" -> Str("array"), "items" -> node(of)),
         (if (min > 0) List("minItems" -> Json.num(min)) else Nil) ++ max.map(m => "maxItems" -> Json.num(m)).toList: _*)
+    case Schema.Tuple(items) => Obj.of("type" -> Str("array"), "prefixItems" -> Arr(items.map(node)),
+        "minItems" -> Json.num(items.size), "maxItems" -> Json.num(items.size))
     case Schema.Record(fields) => record(fields, Vector.empty)
     case Schema.OneOf(cases, key) => Obj.of("oneOf" -> Arr(cases.map { case (name, cs) =>
         val tag = Schema.Field(key, Schema.Choice(List(name)), None, None, secret = false, None)

@@ -92,6 +92,7 @@ class Reading[F <: Effects with Singleton](implicit implementation: F) {
           shown.copy(schema = self.erased, label = shown.label.orElse(Some(self.label)),
             doc = shown.doc.orElse(self.doc)))
 
+    def positional[A](self: Shape.Positional[A], items: List[Rd[R, A]]): Rd[R, List[A]] = leaf(self)
     def optional[A](self: Shape.Optional[A], of: Rd[R, A]): Rd[R, Option[A]] = (path, shown) =>
       has(path, shown).flatMap {
         case Fields.Presence.Absent => pure[Either[Problems, Option[A]], R](Right(None))

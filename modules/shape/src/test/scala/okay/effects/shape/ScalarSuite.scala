@@ -37,3 +37,18 @@ class ScalarSuite extends munit.FunSuite {
     assert(loose.decode(Str("x")).isLeft)
   }
 }
+
+class PositionalSuite extends munit.FunSuite {
+  import Json.{Arr, Str, num}
+  val row: Shape[List[Json]] = Schema.structural(Schema.Tuple(Vector(Schema.Integer(Nil), Schema.Scalar("fraction", Form.digits ~ Form.lit("/") ~ Form.digits), Schema.Date))).asInstanceOf[Shape[Json]].map(_ match { case Json.Arr(v) => v.toList; case _ => Nil })(l => Json.Arr(l.toVector))
+  test("a tuple: a place of its own shape each, problems by index") {
+    assert(row.decode(Arr(Vector(num(1), Str("9/16"), Str("2026-12-18")))).isRight)
+    assertEquals(row.decode(Arr(Vector(num(1), Str("x"), Str("2026-12-18")))).left.map(_.map(_.path)), Left(List(List("1"))))
+    assert(row.decode(Arr(Vector(num(1)))).isLeft)
+  }
+  test("a tuple round trips as a schema and has a JSON Schema") {
+    val t = Schema.Tuple(Vector(Schema.Bool, Schema.Date))
+    assertEquals(Schema.shape.decode(Schema.shape.encode(t)), Right(t))
+    assertEquals(Json.print(JsonSchema.node(t)), """{"type":"array","prefixItems":[{"type":"boolean"},{"type":"string","format":"date"}],"minItems":2,"maxItems":2}""")
+  }
+}

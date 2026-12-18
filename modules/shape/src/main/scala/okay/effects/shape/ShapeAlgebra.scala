@@ -21,6 +21,7 @@ trait ShapeAlgebra[G[_]] {
   def choice[A](options: List[(String, A)]): G[A]
   def optional[A](self: Shape.Optional[A], of: G[A]): G[Option[A]]
   def many[A](self: Shape.Many[A], of: G[A]): G[List[A]]
+  def positional[A](self: Shape.Positional[A], items: List[G[A]]): G[List[A]]
   /** a record: its fields, each a `Field` with a shape to `fold` with this algebra as needed */
   def record[P](self: Shape.Record[P]): G[P]
   def sum[A](self: Shape.OneOf[A]): G[A]

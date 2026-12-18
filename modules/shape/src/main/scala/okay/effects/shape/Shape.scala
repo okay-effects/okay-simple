@@ -232,6 +232,22 @@ object Shape extends RecordWords with ShapeDerivation {
     def fold[G[_]](alg: ShapeAlgebra[G]): G[List[A]] = alg.many(this, of.fold(alg))
     override def isLeaf: Boolean = false
   }
+  /** a FIXED-LENGTH list, each place of its own shape (all yielding `A`): a row whose cells differ in kind — `[1, "9/16",
+   * "2026-12-18"]`. Problems are found at every place, by index */
+  final case class Positional[A](items: List[Shape[A]]) extends Shape[List[A]] {
+    def decodeAt(v: Json, path: List[String]): Either[Problems, List[A]] = v match {
+      case Arr(xs) if xs.size == items.size =>
+        val decoded = items.zip(xs).zipWithIndex.map { case ((sh, x), i) => sh.decodeAt(x, i.toString :: path) }
+        val problems = decoded.collect { case Left(ps) => ps }.flatten
+        if (problems.isEmpty) Right(decoded.collect { case Right(a) => a }) else Left(problems)
+      case Arr(xs) => problem(path, s"exactly ${items.size} items, got ${xs.size}")
+      case other => expected("a list", other, path)
+    }
+    def encode(as: List[A]): Json = Arr(items.zip(as).map { case (sh, a) => sh.encode(a) }.toVector)
+    def erased: Schema = Schema.Tuple(items.map(_.erased).toVector)
+    def fold[G[_]](alg: ShapeAlgebra[G]): G[List[A]] = alg.positional(this, items.map(_.fold(alg)))
+    override def isLeaf: Boolean = false
+  }
   /** a record: `fields`, the free applicative of its `Field`s, decode it — run in `Validated`, every field's problems
    * kept — and list themselves without decoding (`erased`); `write` takes a value apart (`record(...)(make)(unmake)`
    * builds both) */

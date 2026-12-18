@@ -18,6 +18,8 @@ object Schema {
   final case class Choice(options: List[String]) extends Schema
   final case class Optional(of: Schema) extends Schema
   final case class Many(of: Schema, min: Int, max: Option[Int]) extends Schema
+  /** a fixed-length list, each place of its own schema */
+  final case class Tuple(items: Vector[Schema]) extends Schema
   final case class Record(fields: Vector[Field]) extends Schema
   /** a tagged union: `{"type": <case name>, ...the case's fields}` when the case is a record, else
    * `{"type": <case name>, "value": <the case's value>}` */
@@ -68,6 +70,8 @@ object Schema {
         go(of).optional.map[Json](_.getOrElse(Json.Null)) { case Json.Null => None; case j => Some(j) }
       case Many(of, min, max) =>
         go(of).many(min, max).map[Json](l => Json.Arr(l.toVector)) { case Json.Arr(v) => v.toList; case _ => Nil }
+      case Tuple(items) => Shape.Positional[Json](items.toList.map(go)).map[Json](l => Json.Arr(l.toVector)) {
+          case Json.Arr(v) => v.toList; case _ => Nil }
       case Record(fields) =>
         val free = fields.foldLeft(FreeAp.pure[Shape.Field, Vector[(String, Json)]](Vector.empty)) { (acc, f) =>
           FreeAp.Ap[Shape.Field, Json, Vector[(String, Json)]](acc.map(v => (j: Json) => v :+ (f.name -> j)),
@@ -171,6 +175,9 @@ object Schema {
       sub[Schema, Many]("many",
         record(field("of", ref), field("min", int).withDefault(0), field("max", int.optional))(
           Many(_, _, _))(m => (m.of, m.min, m.max))) { case s: Many => Some(s); case _ => None },
+      sub[Schema, Tuple]("tuple", record(field("items", ref.many()))(is => Tuple(is.toVector))(_.items.toList)) {
+        case s: Tuple => Some(s); case _ => None
+      },
       sub[Schema, Record]("record",
         record(field("fields", fieldShape.many()))(fs => Record(fs.toVector))(_.fields.toList)) {
         case s: Record => Some(s); case _ => None
