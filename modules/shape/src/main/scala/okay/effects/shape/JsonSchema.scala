@@ -23,6 +23,8 @@ object JsonSchema {
     case Schema.Number(cs) => add(Obj.of("type" -> Str("number")), numeric(cs): _*)
     case Schema.Bool => Obj.of("type" -> Str("boolean"))
     case Schema.Date => Obj.of("type" -> Str("string"), "format" -> Str("date"))
+    case Schema.Scalar(kind, form) =>
+      Obj.of("type" -> Str("string"), "pattern" -> Str("^" + form.regex + "$"), "x-kind" -> Str(kind))
     case Schema.Choice(options) => Obj.of("type" -> Str("string"), "enum" -> Arr(options.iterator.map(Str(_)).toVector))
     case Schema.Optional(of) => Obj.of("anyOf" -> Arr(Vector(node(of), Obj.of("type" -> Str("null")))))
     case Schema.Many(of, min, max) => add(Obj.of("type" -> Str("array"), "items" -> node(of)),

@@ -67,6 +67,7 @@ class Reading[F <: Effects with Singleton](implicit implementation: F) {
     def number(constraints: List[Constraint.OnNumber]): Rd[R, BigDecimal] = leaf(Shape.Number(constraints))
     def bool: Rd[R, Boolean] = leaf(Shape.Bool)
     def date: Rd[R, Day] = leaf(Shape.Date)
+    def scalar[A](self: Shape.Scalar[A]): Rd[R, A] = leaf(self)
     def choice[A](options: List[(String, A)]): Rd[R, A] = leaf(Shape.Choice(options))
     def loose(schema: Schema, defs: Map[String, Schema]): Rd[R, Json] = leaf(Shape.Loose(schema, defs))
     def any: Rd[R, Json] = leaf(Shape.AnyValue)

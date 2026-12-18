@@ -13,6 +13,8 @@ object Schema {
   final case class Number(constraints: List[Constraint.OnNumber]) extends Schema
   case object Bool extends Schema
   case object Date extends Schema
+  /** a scalar of a named kind, its text of a form (`Shape.Scalar`) */
+  final case class Scalar(kind: String, form: Form) extends Schema
   final case class Choice(options: List[String]) extends Schema
   final case class Optional(of: Schema) extends Schema
   final case class Many(of: Schema, min: Int, max: Option[Int]) extends Schema
@@ -59,6 +61,8 @@ object Schema {
       case Date => Shape.Date.map[Json](d => Json.Str(d.toString)) {
           case Json.Str(x) => Day.parse(x).getOrElse(Day(1970, 1, 1)); case _ => Day(1970, 1, 1)
         }
+      case Scalar(kind, form) =>
+        Shape.Scalar[Json](kind, form, t => Right(Json.Str(t)), { case Json.Str(x) => x; case other => Json.print(other) })
       case Choice(options) => Shape.Choice[Json](options.map(o => (o, Json.Str(o): Json)))
       case Optional(of) =>
         go(of).optional.map[Json](_.getOrElse(Json.Null)) { case Json.Null => None; case j => Some(j) }
@@ -122,6 +126,19 @@ object Schema {
       sub[Constraint.OnNumber, Constraint.Max]("max", record(field("n", number))(Constraint.Max(_))(_.n)) {
         case c: Constraint.Max => Some(c); case _ => None
       })
+    lazy val formShape: Shape[Form] = {
+      val rec: Shape[Form] = deferred("form")(formShape)
+      val range: Shape[(Char, Char)] = text.refine(t =>
+        if (t.length == 2) Right((t.charAt(0), t.charAt(1))) else Left("two characters: from, to"))(r => "" + r._1 + r._2)
+      sum(
+        sub[Form, Form.Lit]("lit", record(field("text", text))(Form.Lit(_))(_.text)) { case f: Form.Lit => Some(f); case _ => None },
+        sub[Form, Form.Chars]("chars", record(field("ranges", range.many()))(Form.Chars(_))(_.ranges)) {
+          case f: Form.Chars => Some(f); case _ => None },
+        sub[Form, Form.Seq]("seq", record(field("parts", rec.many()))(Form.Seq(_))(_.parts)) { case f: Form.Seq => Some(f); case _ => None },
+        sub[Form, Form.Alt]("alt", record(field("options", rec.many()))(Form.Alt(_))(_.options)) { case f: Form.Alt => Some(f); case _ => None },
+        sub[Form, Form.Rep]("rep", record(field("of", rec), field("min", int).withDefault(0), field("max", int.optional))(
+          Form.Rep(_, _, _))(r => (r.of, r.min, r.max))) { case f: Form.Rep => Some(f); case _ => None })
+    }
     val fieldShape: Shape[Field] = record(
       field("name", text), field("schema", ref), field("label", text.optional), field("doc", text.optional),
       field("secret", bool).withDefault(false), field("default", any.optional))(Field(_, _, _, _, _, _))(f =>
@@ -142,6 +159,9 @@ object Schema {
       },
       sub[Schema, Bool.type]("bool", unit.map(_ => Bool)(_ => ())) { case Bool => Some(Bool); case _ => None },
       sub[Schema, Date.type]("date", unit.map(_ => Date)(_ => ())) { case Date => Some(Date); case _ => None },
+      sub[Schema, Scalar]("scalar", record(field("kind", text), field("form", formShape))(Scalar(_, _))(c => (c.kind, c.form))) {
+        case s: Scalar => Some(s); case _ => None
+      },
       sub[Schema, Choice]("choice", record(field("options", text.many()))(Choice(_))(_.options)) {
         case s: Choice => Some(s); case _ => None
       },

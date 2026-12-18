@@ -16,6 +16,8 @@ trait ShapeAlgebra[G[_]] {
   def number(constraints: List[Constraint.OnNumber]): G[BigDecimal]
   def bool: G[Boolean]
   def date: G[Day]
+  /** a scalar: the text of its form read as its logical value */
+  def scalar[A](self: Shape.Scalar[A]): G[A]
   def choice[A](options: List[(String, A)]): G[A]
   def optional[A](self: Shape.Optional[A], of: G[A]): G[Option[A]]
   def many[A](self: Shape.Many[A], of: G[A]): G[List[A]]

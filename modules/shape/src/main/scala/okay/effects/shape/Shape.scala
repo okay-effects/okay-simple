@@ -176,6 +176,23 @@ object Shape extends RecordWords with ShapeDerivation {
     def erased: Schema = Schema.Date
     def fold[G[_]](alg: ShapeAlgebra[G]): G[Day] = alg.date
   }
+  /** A SCALAR: a value in one piece, written as text of a stated PHYSICAL FORM and read as a LOGICAL value — a fraction
+   * `9/16` is a `Rational`, an address `10.0.0.1` a 32-bit number, a percent `15%` a ratio. `kind` names it (`"frac"`),
+   * `form` is its text as data (`Form`), `parse` reads the logical value from text of the form (and may still say no),
+   * `show` writes it back. A face shows the form, a grammar writes only texts of it, the decoder checks it, and the
+   * program holds the logical value; one definition, every interpretation */
+  final case class Scalar[A](kind: String, form: Form, parse: String => Either[String, A], show: A => String)
+      extends Shape[A] {
+    def decodeAt(v: Json, path: List[String]): Either[Problems, A] = v match {
+      case Str(s) =>
+        if (!form.matches(s)) problem(path, s"not $kind (written like ${form.regex})")
+        else parse(s).left.map(m => List(Problem(path.reverse, m)))
+      case other => expected(kind, other, path)
+    }
+    def encode(a: A): Json = Str(show(a))
+    def erased: Schema = Schema.Scalar(kind, form)
+    def fold[G[_]](alg: ShapeAlgebra[G]): G[A] = alg.scalar(this)
+  }
   /** one of a closed list, by name */
   final case class Choice[A](options: List[(String, A)]) extends Shape[A] {
     def decodeAt(v: Json, path: List[String]): Either[Problems, A] = v match {
@@ -378,6 +395,8 @@ object Shape extends RecordWords with ShapeDerivation {
   def number(constraints: Constraint.OnNumber*): Shape[BigDecimal] = Number(constraints.toList)
   def bool: Shape[Boolean] = Bool
   def date: Shape[Day] = Date
+  def scalar[A](kind: String, form: Form)(parse: String => Either[String, A])(show: A => String): Shape[A] =
+    Scalar(kind, form, parse, show)
   def any: Shape[Json] = AnyValue
   def choice[A](options: (String, A)*): Shape[A] = Choice(options.toList)
   def field[A](name: String, shape: Shape[A]): Field[A] = Field(name, shape)
