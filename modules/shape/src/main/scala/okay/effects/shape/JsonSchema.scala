@@ -44,6 +44,7 @@ object JsonSchema {
     case Schema.Described(of, label, doc) =>
       add(node(of), ("title" -> Str(label)) :: doc.map(d => "description" -> Str(d)).toList: _*)
     case Schema.Ref(name) => Obj.of("$" + "ref" -> Str("#/" + Defs + "/" + name))
+    case Schema.Dep(_) => Obj.of("x-dependent" -> Json.Bool(true))   // its schema is computed from the fields before it
     case Schema.Any => Obj.empty
   }
 

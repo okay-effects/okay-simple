@@ -274,6 +274,32 @@ object Shape extends RecordWords with ShapeDerivation {
         }), write)
     }
   }
+  /** A RECORD WHOSE LATER FIELDS' SCHEMAS ARE COMPUTED FROM ITS EARLIER FIELDS (a dependent pair, Σ): each field with a `Dep`
+   * schema is resolved against the object being read, then read as that schema says. Values are `Json`; `erased` is the record
+   * with its families. Every problem found, by field */
+  final case class Sigma(fields: Vector[Schema.Field], defs: Map[String, Schema] = Map.empty) extends Shape[Json] {
+    def decodeAt(v: Json, path: List[String]): Either[Problems, Json] = v match {
+      case o: Obj =>
+        val ill = Family.wellFormed(fields).map(m => Problem(path.reverse, m))
+        val read = fields.map { f =>
+          val resolved: Either[Problems, Schema] = f.schema match {
+            case Schema.Dep(fam) => fam.resolve(o).left.map(m => List(Problem((f.name :: path).reverse, m)))
+            case other => Right(other)
+          }
+          resolved.flatMap { sc =>
+            Field[Json](f.name, Schema.structural(sc, defs), f.label, f.doc, f.secret, f.default).decodeAt(o, path).map(j => f.name -> j)
+          }
+        }
+        val problems = ill ++ read.collect { case Left(ps) => ps }.flatten
+        if (problems.isEmpty) Right(Obj(read.collect { case Right(kv) => kv }.filter(kv => o.get(kv._1).isDefined)))
+        else Left(problems)
+      case other => expected("a record", other, path)
+    }
+    def encode(v: Json): Json = v
+    def erased: Schema = Schema.Record(fields)
+    def fold[G[_]](alg: ShapeAlgebra[G]): G[Json] = alg.loose(Schema.Record(fields), defs)
+    override def isLeaf: Boolean = false
+  }
   /** a tagged union of cases: `{"type": name, ...}` — the case's own fields when it is a record, `"value"` otherwise */
   final case class OneOf[A](cases: List[Case[A]], key: String = "type") extends Shape[A] {
     private def names = cases.map(_.name).mkString(", ")

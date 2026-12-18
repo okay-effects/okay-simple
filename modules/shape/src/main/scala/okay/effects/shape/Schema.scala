@@ -20,6 +20,8 @@ object Schema {
   final case class Many(of: Schema, min: Int, max: Option[Int]) extends Schema
   /** a fixed-length list, each place of its own schema */
   final case class Tuple(items: Vector[Schema]) extends Schema
+  /** a field's schema computed from the fields before it in its record (`Family`): the record is a dependent pair */
+  final case class Dep(family: Family) extends Schema
   final case class Record(fields: Vector[Field]) extends Schema
   /** a tagged union: `{"type": <case name>, ...the case's fields}` when the case is a record, else
    * `{"type": <case name>, "value": <the case's value>}` */
@@ -72,6 +74,8 @@ object Schema {
         go(of).many(min, max).map[Json](l => Json.Arr(l.toVector)) { case Json.Arr(v) => v.toList; case _ => Nil }
       case Tuple(items) => Shape.Positional[Json](items.toList.map(go)).map[Json](l => Json.Arr(l.toVector)) {
           case Json.Arr(v) => v.toList; case _ => Nil }
+      case Record(fields) if fields.exists(_.schema.isInstanceOf[Dep]) => Shape.Sigma(fields, defs)
+      case Dep(_) => Shape.AnyValue.refine[Json](_ => Left("a dependent type is a field's, read in its record"))(j => j)
       case Record(fields) =>
         val free = fields.foldLeft(FreeAp.pure[Shape.Field, Vector[(String, Json)]](Vector.empty)) { (acc, f) =>
           FreeAp.Ap[Shape.Field, Json, Vector[(String, Json)]](acc.map(v => (j: Json) => v :+ (f.name -> j)),
@@ -143,6 +147,20 @@ object Schema {
         sub[Form, Form.Rep]("rep", record(field("of", rec), field("min", int).withDefault(0), field("max", int.optional))(
           Form.Rep(_, _, _))(r => (r.of, r.min, r.max))) { case f: Form.Rep => Some(f); case _ => None })
     }
+    lazy val familyShape: Shape[Family] = {
+      val rec: Shape[Family] = deferred("family")(familyShape)
+      val options: Shape[Map[String, Schema]] = record(field("name", text), field("schema", ref))((n: String, s: Schema) => (n, s))(c => c).many()
+        .map(_.toMap)(_.toList.sortBy(_._1))
+      sum(
+        sub[Family, Family.Fixed]("fixed", record(field("schema", ref))(Family.Fixed(_))(_.schema)) { case f: Family.Fixed => Some(f); case _ => None },
+        sub[Family, Family.Named]("named", record(field("at", Path.shape), field("options", options))(Family.Named(_, _))(f => (f.at, f.options))) {
+          case f: Family.Named => Some(f); case _ => None },
+        sub[Family, Family.Each]("each", record(field("over", Path.shape), field("item", rec))(Family.Each(_, _))(f => (f.over, f.item))) {
+          case f: Family.Each => Some(f); case _ => None },
+        sub[Family, Family.ManyOf]("many-of", record(field("item", rec))(Family.ManyOf(_))(_.item)) { case f: Family.ManyOf => Some(f); case _ => None },
+        sub[Family, Family.OptionalOf]("optional-of", record(field("item", rec))(Family.OptionalOf(_))(_.item)) {
+          case f: Family.OptionalOf => Some(f); case _ => None })
+    }
     val fieldShape: Shape[Field] = record(
       field("name", text), field("schema", ref), field("label", text.optional), field("doc", text.optional),
       field("secret", bool).withDefault(false), field("default", any.optional))(Field(_, _, _, _, _, _))(f =>
@@ -178,6 +196,7 @@ object Schema {
       sub[Schema, Tuple]("tuple", record(field("items", ref.many()))(is => Tuple(is.toVector))(_.items.toList)) {
         case s: Tuple => Some(s); case _ => None
       },
+      sub[Schema, Dep]("dep", record(field("family", familyShape))(Dep(_))(_.family)) { case s: Dep => Some(s); case _ => None },
       sub[Schema, Record]("record",
         record(field("fields", fieldShape.many()))(fs => Record(fs.toVector))(_.fields.toList)) {
         case s: Record => Some(s); case _ => None
