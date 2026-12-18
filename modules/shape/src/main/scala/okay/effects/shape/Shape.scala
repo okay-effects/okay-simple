@@ -259,34 +259,34 @@ object Shape extends RecordWords with ShapeDerivation {
     }
   }
   /** a tagged union of cases: `{"type": name, ...}` — the case's own fields when it is a record, `"value"` otherwise */
-  final case class OneOf[A](cases: List[Case[A]]) extends Shape[A] {
+  final case class OneOf[A](cases: List[Case[A]], key: String = "type") extends Shape[A] {
     private def names = cases.map(_.name).mkString(", ")
     def decodeAt(v: Json, path: List[String]): Either[Problems, A] = v match {
-      case o: Obj => o.get("type") match {
+      case o: Obj => o.get(key) match {
           case Some(Str(t)) => cases.find(_.name == t) match {
               case Some(c) =>
-                if (flat(c)) c.shape.decodeAt(o.without("type"), path).map(c.inject)
+                if (flat(c)) c.shape.decodeAt(o.without(key), path).map(c.inject)
                 else o.get("value") match {
                   case Some(x) => c.shape.decodeAt(x, "value" :: path).map(c.inject)
                   case None =>
                     c.shape.absent.map(c.inject).toRight(List(Problem(("value" :: path).reverse, "required")))
                 }
-              case None => problem("type" :: path, s"one of $names")
+              case None => problem(key :: path, s"one of $names")
             }
-          case Some(other) => expected(s"one of $names", other, "type" :: path)
-          case None => problem(path, s"a 'type' field naming one of $names")
+          case Some(other) => expected(s"one of $names", other, key :: path)
+          case None => problem(path, s"a '$key' field naming one of $names")
         }
       case other => expected("a record with a 'type'", other, path)
     }
     def encode(a: A): Json = cases.iterator.flatMap(c => c.write(a).map(v => (c, v))).nextOption() match {
       case Some((c, body)) =>
         body match {
-          case o: Obj if flat(c) => ("type" -> Str(c.name)) +: o
-          case other => Obj.of("type" -> Str(c.name), "value" -> other)
+          case o: Obj if flat(c) => (key -> Str(c.name)) +: o
+          case other => Obj(Vector(key -> Str(c.name), "value" -> other))
         }
       case None => Null
     }
-    def erased: Schema = Schema.OneOf(cases.iterator.map(c => c.name -> c.shape.erased).toVector)
+    def erased: Schema = Schema.OneOf(cases.iterator.map(c => c.name -> c.shape.erased).toVector, key)
     def fold[G[_]](alg: ShapeAlgebra[G]): G[A] = alg.sum(this)
     override def isLeaf: Boolean = false
     def flat(c: Case[A]): Boolean = Schema.isRecord(c.shape.erased)
@@ -402,6 +402,8 @@ object Shape extends RecordWords with ShapeDerivation {
   def field[A](name: String, shape: Shape[A]): Field[A] = Field(name, shape)
   val unit: Shape[Unit] = Record[Unit](FreeAp.pure[Field, Unit](()), _ => Vector.empty)
   def sum[A](cases: Case[A]*): Shape[A] = OneOf(cases.toList)
+  /** a sum whose case is named by `key` instead of `"type"` */
+  def sumBy[A](key: String)(cases: Case[A]*): Shape[A] = OneOf(cases.toList, key)
   /** a case of a sum whose value IS a subtype: injected as it is */
   def sub[A, B <: A](name: String, shape: Shape[B])(project: A => Option[B]): Case[A] =
     Case[A, B](name, shape)(b => b)(project)

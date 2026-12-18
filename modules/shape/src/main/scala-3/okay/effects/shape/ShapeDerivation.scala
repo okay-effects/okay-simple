@@ -1,6 +1,6 @@
 package okay.effects.shape
 
-import scala.compiletime.{constValueTuple, erasedValue, error, summonFrom}
+import scala.compiletime.{constValueTuple, erasedValue, error, summonFrom, summonInline}
 import scala.deriving.Mirror
 
 /** THE SHAPE OF A CASE CLASS OR A SEALED TRAIT, DERIVED — Scala 3, by `Mirror`, at compile time, on every platform.
@@ -23,6 +23,16 @@ trait ShapeDerivation:
           if s.ordinal(a) == i then Some(a) else None)
       })
 
+  /** the same for a sealed trait whose cases name themselves by `key` instead of `"type"` (`{"class": "circuit", ...}`) */
+  inline def derivedBy[A](key: String)(using m: Mirror.SumOf[A]): Shape[A] = Shape.derived[A](using m) match
+    case o: Shape.OneOf[A @unchecked] => o.copy(key = key)
+
+  /** an enumeration — a sealed trait or `enum` whose cases are all singletons — as a CHOICE of the case names
+   * (`"resistor"`), the values being the cases themselves, not a sum of records with no fields */
+  inline def enumeration[A](using m: Mirror.SumOf[A]): Shape[A] =
+    val names = constValueTuple[m.MirroredElemLabels].productIterator.map(n => Shape.caseName(n.toString)).toList
+    Shape.Choice[A](names.zip(ShapeDerivation.singletons[m.MirroredElemTypes]).asInstanceOf[List[(String, A)]])
+
   extension [P](shape: Shape[P])
     /** a field by name, checked against the case class `P` and typed as the field: `shape.at("tags").check("one at
      * least")(_.nonEmpty)` */
@@ -44,6 +54,9 @@ object ShapeDerivation:
     case _: EmptyTuple => false
     case _: (N *: _) => true
     case _: (_ *: ls) => has[N, ls]
+  inline def singletons[T <: Tuple]: List[Any] = inline erasedValue[T] match
+    case _: EmptyTuple => Nil
+    case _: (h *: t) => summonInline[Mirror.ProductOf[h]].fromProduct(EmptyTuple) :: singletons[t]
   inline def shapesOf[T <: Tuple]: List[Shape[?]] = inline erasedValue[T] match
     case _: EmptyTuple => Nil
     case _: (h *: t) => shapeOf[h] :: shapesOf[t]

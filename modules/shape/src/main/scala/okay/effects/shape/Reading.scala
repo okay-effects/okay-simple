@@ -205,7 +205,7 @@ class Reading[F <: Effects with Singleton](implicit implementation: F) {
     }
     /** of the kind the shape asks: an object for a record or a sum, an array for a list; anything for the rest */
     private def compatible(shape: Schema, v: Json): Boolean = shape match {
-      case Schema.Record(_) | Schema.OneOf(_) => v.isInstanceOf[Json.Obj]
+      case Schema.Record(_) | Schema.OneOf(_, _) => v.isInstanceOf[Json.Obj]
       case Schema.Many(_, _, _) => v.isInstanceOf[Json.Arr]
       case Schema.Described(of, _, _) => compatible(of, v)
       case _ => true

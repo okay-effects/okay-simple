@@ -21,7 +21,7 @@ object Schema {
   final case class Record(fields: Vector[Field]) extends Schema
   /** a tagged union: `{"type": <case name>, ...the case's fields}` when the case is a record, else
    * `{"type": <case name>, "value": <the case's value>}` */
-  final case class OneOf(cases: Vector[(String, Schema)]) extends Schema
+  final case class OneOf(cases: Vector[(String, Schema)], key: String = "type") extends Schema
   final case class Described(of: Schema, label: String, doc: Option[String]) extends Schema
   /** a named schema, defined elsewhere (`defs`): how a recursive schema is written */
   final case class Ref(name: String) extends Schema
@@ -79,17 +79,17 @@ object Schema {
             case o: Json.Obj => fields.flatMap(f => o.get(f.name).map(f.name -> _))
             case _ => Vector.empty
           })
-      case OneOf(cases) => Shape.OneOf[Json](cases.toList.map { case (name, cs) =>
+      case OneOf(cases, key) => Shape.OneOf[Json](cases.toList.map { case (name, cs) =>
           val flat = isRecord(cs)
           Shape.Case[Json, Json](name, go(cs))(b =>
-            if (flat) b match { case o: Json.Obj => ("type" -> Json.Str(name)) +: o; case other => other }
-            else Json.Obj.of("type" -> Json.Str(name), "value" -> b))(a =>
+            if (flat) b match { case o: Json.Obj => (key -> Json.Str(name)) +: o; case other => other }
+            else Json.Obj(Vector(key -> Json.Str(name), "value" -> b)))(a =>
             a match {
-              case o: Json.Obj if o.get("type") == Some(Json.Str(name)) =>
-                Some(if (flat) o.without("type") else o.get("value").getOrElse(Json.Null))
+              case o: Json.Obj if o.get(key) == Some(Json.Str(name)) =>
+                Some(if (flat) o.without(key) else o.get("value").getOrElse(Json.Null))
               case _ => None
             })
-        })
+        }, key)
       case Described(of, label, doc) => go(of).described(label, doc)
       case Ref(name) => defs.get(name) match {
           case Some(d) => Shape.deferred[Json](name)(go(d))
@@ -175,7 +175,7 @@ object Schema {
         record(field("fields", fieldShape.many()))(fs => Record(fs.toVector))(_.fields.toList)) {
         case s: Record => Some(s); case _ => None
       },
-      sub[Schema, OneOf]("sum", record(field("cases", caseShape.many()))(cs => OneOf(cs.toVector))(_.cases.toList)) {
+      sub[Schema, OneOf]("sum", record(field("cases", caseShape.many()), field("key", text).withDefault("type"))((cs: List[(String, Schema)], k: String) => OneOf(cs.toVector, k))(o => (o.cases.toList, o.key))) {
         case s: OneOf => Some(s); case _ => None
       },
       sub[Schema, Described]("described",
